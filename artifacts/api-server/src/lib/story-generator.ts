@@ -132,7 +132,7 @@ ${recentTitles.length ? recentTitles.map((t) => `— ${t}`).join("\n") : "— п
 
 export async function generateDailyStory(): Promise<StoryDraft | null> {
   if (!process.env["OPENAI_API_KEY"]) {
-    logger.warn("Story: OPENAI_API_KEY is not set — generation skipped");
+    logger.warn("stories: OPENAI_API_KEY is not set — generation skipped");
     return null;
   }
 
@@ -151,7 +151,7 @@ export async function generateDailyStory(): Promise<StoryDraft | null> {
     .limit(MAX_ITEMS);
 
   if (items.length === 0) {
-    logger.warn("Story: no fresh source material — nothing to generate");
+    logger.warn("stories: no fresh source material — nothing to generate");
     return null;
   }
 
@@ -186,14 +186,14 @@ export async function generateDailyStory(): Promise<StoryDraft | null> {
         sources: [item.sourceSlug],
         createdAt: Date.now(),
       });
-      logger.info({ title: draft.title, source: item.sourceSlug }, "Story: draft generated");
+      logger.info({ title: draft.title, source: item.sourceSlug, text: draft.text }, "stories: draft generated");
       return saved;
     } catch (err) {
       logger.error({ err, itemId: item.id }, "Story: generation failed for item");
     }
   }
 
-  logger.warn("Story: no suitable material found");
+  logger.warn("stories: no suitable material found");
   return null;
 }
 
@@ -229,8 +229,25 @@ export function getStoryDraft(date = todayKey()): StoryDraft | null {
     memoryDrafts.set(date, parsed);
     return parsed;
   } catch {
-    return null;
+    // fallthrough: ищем самый свежий черновик (переживает смену суток)
   }
+  try {
+    const files = fs
+      .readdirSync(DRAFTS_DIR)
+      .filter((f) => f.endsWith(".json"))
+      .sort()
+      .reverse();
+    for (const file of files) {
+      const candidate = file.replace(/\.json$/, "");
+      if (candidate > date) continue;
+      const parsed = JSON.parse(fs.readFileSync(path.join(DRAFTS_DIR, file), "utf-8")) as StoryDraft;
+      memoryDrafts.set(parsed.date, parsed);
+      return parsed;
+    }
+  } catch {
+    // no drafts
+  }
+  return null;
 }
 
 export function deleteStoryDraft(date = todayKey()): boolean {
@@ -269,6 +286,6 @@ export async function publishStoryDraft(draft: StoryDraft): Promise<boolean> {
     .onConflictDoNothing();
   await markItemsUsed(draft.itemIds);
   deleteStoryDraft(draft.date);
-  logger.info({ title: draft.title, sources: draft.sources }, "Story: published");
+  logger.info({ title: draft.title, sources: draft.sources }, "stories: published");
   return true;
 }

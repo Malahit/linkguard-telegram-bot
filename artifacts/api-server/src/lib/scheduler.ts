@@ -27,7 +27,7 @@ async function collectSources(): Promise<void> {
   try {
     await seedSourcesFromEnv();
     const stats = await collectAllSources();
-    logger.info(stats, "Source collector: done");
+    logger.info(stats, "stories: source collector done");
   } catch (err) {
     logger.error({ err }, "Source collector failed");
   }
@@ -192,14 +192,14 @@ export function startScheduler(): void {
   // 07:00 UTC (10:00 МСК) — опубликовать. Если генерация не дала результата,
   // публикуем следующую историю из статической очереди (фоллбэк).
   cron.schedule(
-    "0 5 * * *",
+    "*/10 * * * *",
     () => {
       void (async () => {
         try {
           await collectSources();
           const draft = await generateDailyStory();
           if (draft) {
-            logger.info({ title: draft.title }, "Story: morning draft ready");
+            logger.info({ title: draft.title }, "stories: morning draft ready");
           }
         } catch (err) {
           logger.error({ err }, "Story: morning generation job failed");
