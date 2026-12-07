@@ -6,7 +6,14 @@ import { db, linkChecksTable, channelPostsTable } from "@workspace/db";
 import { logger } from "./logger";
 import { sendToChannel, sendPollToChannel } from "./telegram-bot";
 import { formatDangerAlert } from "./posts-pool";
+import { seedSourcesFromEnv, collectAllSources } from "./source-collector";
 import { contentHash } from "./content-utils";
+import {
+  generateDailyStory,
+  getStoryDraft,
+  publishStoryDraft,
+  todayKey,
+} from "./story-generator";
 
 const alertedUrls = new Set<string>();
 
@@ -14,6 +21,17 @@ const BOT_URL = "https://t.me/chistyi_signal_bot";
 
 // Кнопка «проверить ссылку» в каждом посте канала.
 const CHECK_BUTTON = [[{ text: "🔗 Проверить ссылку", url: BOT_URL }]];
+
+/** Сбор свежих постов из каналов-источников (SOURCE_CHANNELS). */
+async function collectSources(): Promise<void> {
+  try {
+    await seedSourcesFromEnv();
+    const stats = await collectAllSources();
+    logger.info(stats, "Source collector: done");
+  } catch (err) {
+    logger.error({ err }, "Source collector failed");
+  }
+}
 
 // Рубрика канала с 2026-10-22 — истории обычных людей: один файл = один пост.
 // Публикуем по одной в день, по порядку имён файлов; факт публикации пишем в
@@ -170,12 +188,51 @@ async function publishEveningPost(): Promise<void> {
 }
 
 export function startScheduler(): void {
-  // Одна история в день в 10:00 МСК (07:00 UTC).
+  // Утренняя история: 05:00 UTC — собрать материалы и сгенерировать черновик,
+  // 07:00 UTC (10:00 МСК) — опубликовать. Если генерация не дала результата,
+  // публикуем следующую историю из статической очереди (фоллбэк).
+  cron.schedule(
+    "0 5 * * *",
+    () => {
+      void (async () => {
+        try {
+          await collectSources();
+          const draft = await generateDailyStory();
+          if (draft) {
+            logger.info({ title: draft.title }, "Story: morning draft ready");
+          }
+        } catch (err) {
+          logger.error({ err }, "Story: morning generation job failed");
+        }
+      })();
+    },
+    { timezone: "UTC" }
+  );
+
   cron.schedule(
     "0 7 * * *",
     () => {
-      void publishNextStory().catch((err) => logger.error({ err }, "Stories: job failed"));
+      void (async () => {
+        try {
+          const draft = getStoryDraft(todayKey());
+          if (draft) {
+            const ok = await publishStoryDraft(draft);
+            logger.info({ ok, title: draft.title }, "Story: morning draft publish");
+            return;
+          }
+          await publishNextStory();
+        } catch (err) {
+          logger.error({ err }, "Story: morning publish job failed");
+        }
+      })();
     },
+    { timezone: "UTC" }
+  );
+
+  // Сбор свежих материалов каждые 2 часа.
+  cron.schedule(
+    "20 */2 * * *",
+    () => void collectSources(),
     { timezone: "UTC" }
   );
 
