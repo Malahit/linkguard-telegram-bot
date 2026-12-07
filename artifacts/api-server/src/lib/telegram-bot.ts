@@ -145,6 +145,22 @@ export async function sendPollToChannel(
 
 // ─── Алерт админу о новом пользователе ──────────────────────────────────────────────────
 
+export async function sendToAdmin(text: string): Promise<boolean> {
+  if (!ADMIN_CHAT_ID) return false;
+  try {
+    const data = await tgCall("sendMessage", {
+      chat_id: Number(ADMIN_CHAT_ID),
+      text,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+    });
+    return data.ok;
+  } catch (err) {
+    logger.error({ err }, "Failed to send message to admin");
+    return false;
+  }
+}
+
 async function notifyAdminNewUser(
   userId: number,
   firstName: string,
