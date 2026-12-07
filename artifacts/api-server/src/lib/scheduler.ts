@@ -237,7 +237,7 @@ export function startScheduler(): void {
 
   // Сбор свежих материалов каждые 2 часа.
   cron.schedule(
-    "20 */2 * * *",
+    "20 */6 * * *",
     () => void collectSources(),
     { timezone: "UTC" }
   );
