@@ -650,6 +650,45 @@ export async function handleUpdate(update: TelegramUpdate): Promise<void> {
       return;
     }
 
+    // ─── История из свежих материалов (только для админа) ─────────────────────
+
+    if (text === "/story" || text === "/publishstory" || text === "/discardstory") {
+      if (!ADMIN_CHAT_ID || chatId !== Number(ADMIN_CHAT_ID)) {
+        await sendMessage(chatId, "⛔ Команда доступна только администратору канала.");
+        return;
+      }
+      if (text === "/story") {
+        const { generateDailyStory } = await import("./story-generator");
+        const draft = await generateDailyStory();
+        if (!draft) {
+          await sendMessage(chatId, "⚠️ Не удалось собрать историю: нет подходящего свежего материала.");
+          return;
+        }
+        await sendMessage(
+          chatId,
+          `🗞 <b>Черновик</b>\n\n<b>${draft.title}</b>\n\n${draft.text}\n\n` +
+            `Источники: ${draft.sources.join(", ")}\n\n` +
+            `/publishstory — опубликовать · /discardstory — удалить`
+        );
+        return;
+      }
+      if (text === "/publishstory") {
+        const { getStoryDraft, publishStoryDraft } = await import("./story-generator");
+        const draft = getStoryDraft();
+        if (!draft) {
+          await sendMessage(chatId, "📭 Черновика нет. Сгенерируй: /story");
+          return;
+        }
+        const ok = await publishStoryDraft(draft);
+        await sendMessage(chatId, ok ? "✅ История опубликована." : "❌ Не удалось отправить в канал.");
+        return;
+      }
+      const { deleteStoryDraft } = await import("./story-generator");
+      const removed = deleteStoryDraft();
+      await sendMessage(chatId, removed ? "🗑 Черновик удалён." : "📭 Черновика нет.");
+      return;
+    }
+
     if (text === "/drafts") {
       await handleDraftsList(chatId);
       return;

@@ -4,7 +4,7 @@ import cron from "node-cron";
 import { eq, sql, and, gt } from "drizzle-orm";
 import { db, linkChecksTable, channelPostsTable } from "@workspace/db";
 import { logger } from "./logger";
-import { sendToChannel, sendPollToChannel } from "./telegram-bot";
+import { sendToChannel, sendPollToChannel, sendToAdmin } from "./telegram-bot";
 import { formatDangerAlert } from "./posts-pool";
 import { seedSourcesFromEnv, collectAllSources } from "./source-collector";
 import { contentHash } from "./content-utils";
@@ -199,6 +199,12 @@ export function startScheduler(): void {
           await collectSources();
           const draft = await generateDailyStory();
           if (draft) {
+            await sendToAdmin(
+              `🗞 <b>Черновик истории (выйдет в 10:00)</b>\n\n` +
+                `<b>${draft.title}</b>\n\n${draft.text}\n\n` +
+                `Источники: ${draft.sources.join(", ")}\n` +
+                `Отменить: /discardstory · Опубликовать сейчас: /publishstory`
+            );
             logger.info({ title: draft.title }, "stories: morning draft ready");
           }
         } catch (err) {
