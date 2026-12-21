@@ -9,8 +9,11 @@ import { formatDangerAlert } from "./posts-pool";
 import { seedSourcesFromEnv, collectAllSources } from "./source-collector";
 import { contentHash } from "./content-utils";
 import {
+  deleteDraft,
   generateDailyStory,
-  getStoryDraft,
+  generateDailyEvening,
+  getDraft,
+  isDraftAcceptable,
   publishStoryDraft,
   todayKey,
 } from "./story-generator";
@@ -207,6 +210,14 @@ export function startScheduler(): void {
             );
             logger.info({ title: draft.title }, "stories: morning draft ready");
           }
+          // Вечерний практический пост из другого свежего материала.
+          // В среду — статичный опрос (рубрика «проверь себя»).
+          if (new Date().getDay() !== 3) {
+            const evening = await generateDailyEvening();
+            if (evening) {
+              logger.info({ title: evening.title }, "stories: evening draft ready");
+            }
+          }
         } catch (err) {
           logger.error({ err }, "Story: morning generation job failed");
         }
@@ -220,7 +231,14 @@ export function startScheduler(): void {
     () => {
       void (async () => {
         try {
-          const draft = getStoryDraft(todayKey());
+          let draft = getDraft(todayKey(), "story");
+          if (draft && !(await isDraftAcceptable(draft))) {
+            deleteDraft(todayKey(), "story");
+            draft = null;
+          }
+          if (!draft) {
+            draft = await generateDailyStory();
+          }
           if (draft) {
             const ok = await publishStoryDraft(draft);
             logger.info({ ok, title: draft.title }, "Story: morning draft publish");
@@ -242,11 +260,31 @@ export function startScheduler(): void {
     { timezone: "UTC" }
   );
 
-  // Вечерний практический пост в 18:30 МСК (15:30 UTC), ротация по дням недели.
+  // Вечерний пост в 18:30 МСК (15:30 UTC): сгенерированный практический пост,
+  // если он есть; иначе — статичная рубрика по дню недели (опрос в среду и т.д.).
   cron.schedule(
     "30 15 * * *",
     () => {
-      void publishEveningPost().catch((err) => logger.error({ err }, "Evening: job failed"));
+      void (async () => {
+        try {
+          let draft = getDraft(todayKey(), "evening");
+          if (draft && !(await isDraftAcceptable(draft))) {
+            deleteDraft(todayKey(), "evening");
+            draft = null;
+          }
+          if (!draft && new Date().getDay() !== 3) {
+            draft = await generateDailyEvening();
+          }
+          if (draft) {
+            const ok = await publishStoryDraft(draft);
+            logger.info({ ok, title: draft.title }, "Evening: generated draft publish");
+            return;
+          }
+          await publishEveningPost();
+        } catch (err) {
+          logger.error({ err }, "Evening: job failed");
+        }
+      })();
     },
     { timezone: "UTC" }
   );
